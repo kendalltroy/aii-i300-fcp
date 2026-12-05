@@ -179,12 +179,24 @@ def analyze_image_with_claude(image_path, label_hint=""):
         return generate_fallback_keywords(label_hint)
 
     with open(full_path, "rb") as f:
-        image_data = base64.standard_b64encode(f.read()).decode("utf-8")
+        raw = f.read()
 
-    ext = os.path.splitext(full_path)[1].lower()
-    media_types = {".jpg": "image/jpeg", ".jpeg": "image/jpeg",
-                   ".png": "image/png", ".webp": "image/webp", ".gif": "image/gif"}
-    media_type = media_types.get(ext, "image/jpeg")
+    image_data = base64.standard_b64encode(raw).decode("utf-8")
+
+    # Detect actual image format from file header bytes, not extension
+    if raw[:8] == b'\x89PNG\r\n\x1a\n':
+        media_type = "image/png"
+    elif raw[:2] == b'\xff\xd8':
+        media_type = "image/jpeg"
+    elif raw[:4] == b'RIFF' and raw[8:12] == b'WEBP':
+        media_type = "image/webp"
+    elif raw[:6] in (b'GIF87a', b'GIF89a'):
+        media_type = "image/gif"
+    else:
+        ext = os.path.splitext(full_path)[1].lower()
+        media_type = {".jpg": "image/jpeg", ".jpeg": "image/jpeg",
+                      ".png": "image/png", ".webp": "image/webp",
+                      ".gif": "image/gif"}.get(ext, "image/jpeg")
 
     # Resize large images to stay within API limits (max ~5MB base64)
     file_size = os.path.getsize(full_path)
