@@ -1,6 +1,7 @@
 import os
 import json
 import base64
+from concurrent.futures import ThreadPoolExecutor, as_completed
 import requests
 from bs4 import BeautifulSoup
 from flask import Flask, request, jsonify, send_from_directory
@@ -261,28 +262,27 @@ def api_generate_keywords():
         return jsonify({"error": "items array is required"}), 400
 
     use_ai = bool(ANTHROPIC_API_KEY)
-    results = []
+    capped = items[:20]
 
-    for item in items[:20]:
+    def process_item(item):
         label = item.get("label", "clothing")
         image_src = item.get("imageSrc", "")
         filename = image_src.split("/")[-1] if image_src else ""
-
         try:
             if use_ai and filename:
-                keywords = analyze_image_with_claude(filename, label)
+                kw = analyze_image_with_claude(filename, label)
             else:
-                keywords = generate_fallback_keywords(label)
+                kw = generate_fallback_keywords(label)
         except Exception as e:
             print(f"  AI keyword generation failed for {label}: {e}")
-            keywords = generate_fallback_keywords(label)
+            kw = generate_fallback_keywords(label)
+        return {"label": label, "imageSrc": image_src, "keywords": kw, "ai_generated": use_ai}
 
-        results.append({
-            "label": label,
-            "imageSrc": image_src,
-            "keywords": keywords,
-            "ai_generated": use_ai,
-        })
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        futures = {pool.submit(process_item, it): i for i, it in enumerate(capped)}
+        results = [None] * len(capped)
+        for fut in as_completed(futures):
+            results[futures[fut]] = fut.result()
 
     return jsonify({"results": results, "ai_enabled": use_ai})
 
@@ -320,27 +320,23 @@ def api_search_batch():
     if not queries or not isinstance(queries, list):
         return jsonify({"error": "queries array is required"}), 400
 
-    results = []
-    for item in queries[:20]:
+    capped = [q for q in queries[:20] if q.get("query", "").strip()]
+
+    def search_item(item):
         query = item.get("query", "").strip()
         label = item.get("label", query)
         image_src = item.get("imageSrc", None)
-        if not query:
-            continue
         try:
             products = search_google_shopping(query)
-            results.append({
-                "label": label,
-                "imageSrc": image_src,
-                "results": products,
-            })
+            return {"label": label, "imageSrc": image_src, "results": products}
         except Exception as e:
-            results.append({
-                "label": label,
-                "imageSrc": image_src,
-                "results": [],
-                "error": str(e),
-            })
+            return {"label": label, "imageSrc": image_src, "results": [], "error": str(e)}
+
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        futures = {pool.submit(search_item, it): i for i, it in enumerate(capped)}
+        results = [None] * len(capped)
+        for fut in as_completed(futures):
+            results[futures[fut]] = fut.result()
 
     return jsonify({"results": results})
 
