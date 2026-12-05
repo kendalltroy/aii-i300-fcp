@@ -450,10 +450,12 @@ def list_mock_images():
     return jsonify({"images": images})
 
 
-# Serve the frontend
+# Serve the frontend (no-cache so browser always gets latest)
 @app.route("/")
 def index():
-    return send_from_directory(".", "closet.html")
+    resp = send_from_directory(".", "closet.html")
+    resp.headers["Cache-Control"] = "no-cache, no-store, must-revalidate"
+    return resp
 
 
 if __name__ == "__main__":
