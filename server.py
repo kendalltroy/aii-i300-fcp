@@ -13,6 +13,16 @@ load_dotenv()
 app = Flask(__name__)
 CORS(app)
 
+
+@app.after_request
+def add_no_cache(response):
+    """Prevent browser from caching HTML so changes appear immediately."""
+    if "text/html" in response.content_type:
+        response.headers["Cache-Control"] = "no-cache, no-store, must-revalidate"
+        response.headers["Pragma"] = "no-cache"
+        response.headers["Expires"] = "0"
+    return response
+
 BRIGHTDATA_CUSTOMER = os.environ.get("BRIGHTDATA_CUSTOMER", "")
 BRIGHTDATA_ZONE = os.environ.get("BRIGHTDATA_ZONE", "isp_proxy1")
 BRIGHTDATA_PASSWORD = os.environ.get("BRIGHTDATA_PASSWORD", "")
