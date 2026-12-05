@@ -957,6 +957,15 @@
     margin-bottom: 2px;
   }
 
+  .search-result-card--browse {
+    border-style: dashed;
+    opacity: 0.8;
+  }
+  .search-result-card--browse .search-result-name {
+    font-size: 12px;
+    color: var(--fg-muted);
+  }
+
   .search-result-info {
     padding: 10px 12px 12px;
   }
@@ -3059,7 +3068,21 @@
       return;
     }
 
-    searchSubtitle.textContent = totalProducts + ' product' + (totalProducts !== 1 ? 's' : '') + ' found';
+    let productCount = 0;
+    let searchCount = 0;
+    for (const g of allResults) {
+      for (const p of (g.results || [])) {
+        if (p.linkType === 'search') searchCount++;
+        else productCount++;
+      }
+    }
+    if (productCount > 0 && searchCount > 0) {
+      searchSubtitle.textContent = productCount + ' product' + (productCount !== 1 ? 's' : '') + ' + ' + searchCount + ' store link' + (searchCount !== 1 ? 's' : '');
+    } else if (searchCount > 0 && productCount === 0) {
+      searchSubtitle.textContent = searchCount + ' store link' + (searchCount !== 1 ? 's' : '') + ' found';
+    } else {
+      searchSubtitle.textContent = totalProducts + ' product' + (totalProducts !== 1 ? 's' : '') + ' found';
+    }
 
     for (const group of allResults) {
       if (!group.results || group.results.length === 0) continue;
@@ -3080,12 +3103,13 @@
       const seen = new Set();
       let count = 0;
       for (const product of group.results) {
-        if (count >= 8) break;
+        if (count >= 3) break;
         if (seen.has(product.pageUrl)) continue;
         seen.add(product.pageUrl);
 
         const card = document.createElement('div');
-        card.className = 'search-result-card';
+        const isBrowse = product.linkType === 'search';
+        card.className = 'search-result-card' + (isBrowse ? ' search-result-card--browse' : '');
 
         const link = document.createElement('a');
         link.href = product.pageUrl;
@@ -3132,7 +3156,8 @@
 
         const viewLink = document.createElement('div');
         viewLink.className = 'search-result-link';
-        viewLink.innerHTML = 'View product <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>';
+        const linkLabel = isBrowse ? 'Browse on ' + escapeHtml(product.source || 'store') : 'View product';
+        viewLink.innerHTML = linkLabel + ' <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>';
         info.appendChild(viewLink);
 
         link.appendChild(info);

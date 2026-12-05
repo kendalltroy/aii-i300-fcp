@@ -39,7 +39,7 @@ def get_proxy_url():
     )
 
 
-def search_google_shopping(query, num_results=8):
+def search_google_shopping(query, num_results=4):
     """Search Google Shopping — tries proxy first, falls back to direct."""
     url = "https://www.google.com/search"
     params = {
@@ -143,7 +143,7 @@ def parse_shopping_results(html):
         if not p.get("imageUrl") and i < len(script_imgs):
             p["imageUrl"] = script_imgs[i]
 
-    return products[:8]
+    return products[:3]
 
 
 def extract_product(item):
@@ -205,6 +205,7 @@ def extract_product(item):
         "pageUrl": page_url,
         "source": source,
         "price": price,
+        "linkType": "product",
     }
 
 
@@ -257,33 +258,85 @@ def fetch_image_thumbnails(query, count=8):
         return []
 
 
+def scrape_amazon_first_product(query):
+    """Scrape the first individual product from Amazon search results."""
+    from urllib.parse import quote_plus
+    url = f"https://www.amazon.com/s?k={quote_plus(query)}"
+    headers = {
+        "User-Agent": (
+            "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) "
+            "AppleWebKit/537.36 (KHTML, like Gecko) "
+            "Chrome/120.0.0.0 Safari/537.36"
+        ),
+        "Accept-Language": "en-US,en;q=0.9",
+        "Accept": "text/html,application/xhtml+xml",
+    }
+    try:
+        resp = requests.get(url, headers=headers, timeout=8)
+        resp.raise_for_status()
+        soup = BeautifulSoup(resp.text, "html.parser")
+
+        for item in soup.select('div[data-component-type="s-search-result"]'):
+            asin = item.get("data-asin", "").strip()
+            if not asin:
+                continue
+            name_el = item.select_one("h2 a span") or item.select_one("h2 span")
+            name = name_el.get_text(strip=True) if name_el else None
+            if not name or len(name) < 3:
+                continue
+            price = None
+            price_el = item.select_one("span.a-price span.a-offscreen")
+            if price_el:
+                price = price_el.get_text(strip=True)
+            img_url = None
+            img_el = item.select_one("img.s-image")
+            if img_el:
+                img_url = img_el.get("src")
+            return {
+                "name": name[:120],
+                "imageUrl": img_url,
+                "pageUrl": f"https://www.amazon.com/dp/{asin}",
+                "source": "amazon.com",
+                "price": price,
+                "linkType": "product",
+            }
+    except Exception as e:
+        print(f"  Amazon scrape failed: {e}")
+    return None
+
+
 def generate_fallback_products(query):
-    """Generate real shopping search links when scraping fails."""
+    """Generate product links when Google Shopping scraping fails."""
     from urllib.parse import quote_plus
     q = quote_plus(query)
-    stores = [
-        {"name": query.title(), "source": "Google Shopping", "storeId": "google",
-         "pageUrl": f"https://www.google.com/search?tbm=shop&q={q}"},
-        {"name": f"{query.title()} - Amazon", "source": "amazon.com", "storeId": "amazon",
-         "pageUrl": f"https://www.amazon.com/s?k={q}"},
-        {"name": f"{query.title()} - Nordstrom", "source": "nordstrom.com", "storeId": "nordstrom",
-         "pageUrl": f"https://www.nordstrom.com/sr?keyword={q}"},
-        {"name": f"{query.title()} - ASOS", "source": "asos.com", "storeId": "asos",
-         "pageUrl": f"https://www.asos.com/us/search/?q={q}"},
-        {"name": f"{query.title()} - Zara", "source": "zara.com", "storeId": "zara",
-         "pageUrl": f"https://www.zara.com/us/en/search?searchTerm={q}"},
-        {"name": f"{query.title()} - H&M", "source": "hm.com", "storeId": "hm",
-         "pageUrl": f"https://www2.hm.com/en_us/search-results.html?q={q}"},
-        {"name": f"{query.title()} - Macy's", "source": "macys.com", "storeId": "macys",
-         "pageUrl": f"https://www.macys.com/shop/featured/{q.replace('+', '-')}"},
-        {"name": f"{query.title()} - Target", "source": "target.com", "storeId": "target",
-         "pageUrl": f"https://www.target.com/s?searchTerm={q}"},
-    ]
-    thumbnails = fetch_image_thumbnails(query, count=len(stores))
-    for i, s in enumerate(stores):
-        s["imageUrl"] = thumbnails[i] if i < len(thumbnails) else None
-        s["price"] = None
-    return stores
+    results = []
+
+    amazon_product = scrape_amazon_first_product(query)
+    if amazon_product:
+        results.append(amazon_product)
+
+    thumbnails = fetch_image_thumbnails(query, count=2)
+
+    results.append({
+        "name": f"Shop {query.title()}",
+        "source": "Google Shopping",
+        "storeId": "google",
+        "pageUrl": f"https://www.google.com/search?tbm=shop&q={q}",
+        "imageUrl": thumbnails[0] if len(thumbnails) > 0 else None,
+        "price": None,
+        "linkType": "search",
+    })
+    results.append({
+        "name": f"Shop {query.title()}",
+        "source": "amazon.com",
+        "storeId": "amazon",
+        "pageUrl": f"https://www.amazon.com/s?k={q}",
+        "imageUrl": thumbnails[1] if len(thumbnails) > 1 else None,
+        "price": None,
+        "linkType": "search",
+    })
+
+    return results
 
 
 def analyze_image_with_claude(image_path, label_hint=""):
