@@ -212,21 +212,21 @@ def generate_fallback_products(query):
     from urllib.parse import quote_plus
     q = quote_plus(query)
     stores = [
-        {"name": query.title(), "source": "Google Shopping",
+        {"name": query.title(), "source": "Google Shopping", "storeId": "google",
          "pageUrl": f"https://www.google.com/search?tbm=shop&q={q}"},
-        {"name": f"{query.title()} - Amazon", "source": "amazon.com",
+        {"name": f"{query.title()} - Amazon", "source": "amazon.com", "storeId": "amazon",
          "pageUrl": f"https://www.amazon.com/s?k={q}"},
-        {"name": f"{query.title()} - Nordstrom", "source": "nordstrom.com",
+        {"name": f"{query.title()} - Nordstrom", "source": "nordstrom.com", "storeId": "nordstrom",
          "pageUrl": f"https://www.nordstrom.com/sr?keyword={q}"},
-        {"name": f"{query.title()} - ASOS", "source": "asos.com",
+        {"name": f"{query.title()} - ASOS", "source": "asos.com", "storeId": "asos",
          "pageUrl": f"https://www.asos.com/us/search/?q={q}"},
-        {"name": f"{query.title()} - Zara", "source": "zara.com",
+        {"name": f"{query.title()} - Zara", "source": "zara.com", "storeId": "zara",
          "pageUrl": f"https://www.zara.com/us/en/search?searchTerm={q}"},
-        {"name": f"{query.title()} - H&M", "source": "hm.com",
+        {"name": f"{query.title()} - H&M", "source": "hm.com", "storeId": "hm",
          "pageUrl": f"https://www2.hm.com/en_us/search-results.html?q={q}"},
-        {"name": f"{query.title()} - Macy's", "source": "macys.com",
+        {"name": f"{query.title()} - Macy's", "source": "macys.com", "storeId": "macys",
          "pageUrl": f"https://www.macys.com/shop/featured/{q.replace('+', '-')}"},
-        {"name": f"{query.title()} - Target", "source": "target.com",
+        {"name": f"{query.title()} - Target", "source": "target.com", "storeId": "target",
          "pageUrl": f"https://www.target.com/s?searchTerm={q}"},
     ]
     for s in stores:
