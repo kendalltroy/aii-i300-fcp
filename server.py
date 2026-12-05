@@ -204,7 +204,7 @@ def analyze_image_with_claude(image_path, label_hint=""):
         print(f"  Skipping AI analysis for {image_path}: file too large ({file_size} bytes)")
         return generate_fallback_keywords(label_hint)
 
-    models_to_try = ["claude-sonnet-4-20250514", "claude-3-5-sonnet-20241022"]
+    models_to_try = ["claude-haiku-5-5", "claude-sonnet-5-5"]
     data = None
 
     for model_id in models_to_try:
