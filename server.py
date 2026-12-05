@@ -186,44 +186,62 @@ def analyze_image_with_claude(image_path, label_hint=""):
                    ".png": "image/png", ".webp": "image/webp", ".gif": "image/gif"}
     media_type = media_types.get(ext, "image/jpeg")
 
-    resp = requests.post(
-        "https://api.anthropic.com/v1/messages",
-        headers={
-            "x-api-key": ANTHROPIC_API_KEY,
-            "anthropic-version": "2023-06-01",
-            "content-type": "application/json",
-        },
-        json={
-            "model": "claude-sonnet-4-20250514",
-            "max_tokens": 300,
-            "messages": [{
-                "role": "user",
-                "content": [
-                    {
-                        "type": "image",
-                        "source": {
-                            "type": "base64",
-                            "media_type": media_type,
-                            "data": image_data,
+    # Resize large images to stay within API limits (max ~5MB base64)
+    file_size = os.path.getsize(full_path)
+    if file_size > 3_500_000:
+        print(f"  Skipping AI analysis for {image_path}: file too large ({file_size} bytes)")
+        return generate_fallback_keywords(label_hint)
+
+    models_to_try = ["claude-sonnet-4-20250514", "claude-3-5-sonnet-20241022"]
+    data = None
+
+    for model_id in models_to_try:
+        resp = requests.post(
+            "https://api.anthropic.com/v1/messages",
+            headers={
+                "x-api-key": ANTHROPIC_API_KEY,
+                "anthropic-version": "2023-06-01",
+                "content-type": "application/json",
+            },
+            json={
+                "model": model_id,
+                "max_tokens": 300,
+                "messages": [{
+                    "role": "user",
+                    "content": [
+                        {
+                            "type": "image",
+                            "source": {
+                                "type": "base64",
+                                "media_type": media_type,
+                                "data": image_data,
+                            },
                         },
-                    },
-                    {
-                        "type": "text",
-                        "text": (
-                            "You are a fashion shopping assistant. Look at this clothing item photo and generate "
-                            "5-8 specific shopping keywords that would help find this exact item or very similar items "
-                            "on shopping websites. Include: the type of garment, color, material/fabric, style, and any "
-                            "notable details. Return ONLY a JSON array of keyword strings, nothing else. "
-                            "Example: [\"camel wool trench coat\", \"double breasted\", \"belted\", \"knee length\", \"women's outerwear\"]"
-                        ),
-                    },
-                ],
-            }],
-        },
-        timeout=30,
-    )
-    resp.raise_for_status()
-    data = resp.json()
+                        {
+                            "type": "text",
+                            "text": (
+                                "You are a fashion shopping assistant. Look at this clothing item photo and generate "
+                                "5-8 specific shopping keywords that would help find this exact item or very similar items "
+                                "on shopping websites. Include: the type of garment, color, material/fabric, style, and any "
+                                "notable details. Return ONLY a JSON array of keyword strings, nothing else. "
+                                "Example: [\"camel wool trench coat\", \"double breasted\", \"belted\", \"knee length\", \"women's outerwear\"]"
+                            ),
+                        },
+                    ],
+                }],
+            },
+            timeout=30,
+        )
+        if resp.status_code == 200:
+            data = resp.json()
+            break
+        else:
+            error_body = resp.text[:500]
+            print(f"  Claude API error ({model_id}): {resp.status_code} — {error_body}")
+
+    if data is None:
+        print(f"  All models failed for {image_path}, using fallback keywords")
+        return generate_fallback_keywords(label_hint)
 
     text = data.get("content", [{}])[0].get("text", "[]")
     text = text.strip()
@@ -274,7 +292,7 @@ def api_generate_keywords():
             else:
                 kw = generate_fallback_keywords(label)
         except Exception as e:
-            print(f"  AI keyword generation failed for {label}: {e}")
+            print(f"  AI keyword generation failed for {label}: {type(e).__name__}: {e}")
             kw = generate_fallback_keywords(label)
         return {"label": label, "imageSrc": image_src, "keywords": kw, "ai_generated": use_ai}
 
