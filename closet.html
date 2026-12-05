@@ -1092,6 +1092,85 @@
     margin-left: 6px; vertical-align: middle;
   }
 
+  /* ── Keyword Review Step ── */
+  .keyword-review { padding: 16px; }
+  .keyword-review-intro {
+    font-size: 13px; color: var(--fg-muted); margin-bottom: 16px;
+    line-height: 1.5;
+  }
+  .keyword-review-intro strong { color: var(--fg); }
+  .keyword-item {
+    background: var(--bg-card); border: 1px solid var(--border);
+    border-radius: var(--radius); padding: 14px; margin-bottom: 14px;
+  }
+  .keyword-item-header {
+    display: flex; align-items: center; gap: 10px; margin-bottom: 10px;
+  }
+  .keyword-item-header img {
+    width: 44px; height: 44px; border-radius: 8px; object-fit: cover; flex-shrink: 0;
+  }
+  .keyword-item-header .keyword-item-name {
+    font-size: 14px; font-weight: 600; color: var(--fg); flex: 1;
+  }
+  .keyword-item-header .ai-badge {
+    font-size: 10px; padding: 2px 7px; border-radius: 10px;
+    background: color-mix(in srgb, var(--accent) 20%, var(--bg));
+    color: var(--accent-text); font-weight: 600; white-space: nowrap;
+  }
+  .keyword-chips {
+    display: flex; flex-wrap: wrap; gap: 6px;
+  }
+  .keyword-chip {
+    display: inline-flex; align-items: center; gap: 4px;
+    padding: 5px 10px; border-radius: 20px; font-size: 12px;
+    background: color-mix(in srgb, var(--accent) 12%, var(--bg));
+    border: 1px solid color-mix(in srgb, var(--accent) 30%, var(--border));
+    color: var(--fg); cursor: default; transition: opacity 0.15s;
+  }
+  .keyword-chip .chip-remove {
+    width: 14px; height: 14px; border: none; background: none;
+    color: var(--fg-muted); cursor: pointer; padding: 0;
+    display: flex; align-items: center; justify-content: center;
+    border-radius: 50%; transition: color 0.15s, background 0.15s;
+  }
+  .keyword-chip .chip-remove:hover {
+    color: var(--fg); background: color-mix(in srgb, var(--fg) 10%, transparent);
+  }
+  .keyword-chip .chip-remove svg { width: 10px; height: 10px; }
+  .keyword-add-form {
+    display: flex; gap: 6px; margin-top: 8px;
+  }
+  .keyword-add-input {
+    flex: 1; padding: 6px 12px; border-radius: 20px; font-size: 12px;
+    border: 1px solid var(--border); background: var(--bg);
+    color: var(--fg); outline: none; min-width: 0;
+  }
+  .keyword-add-input::placeholder { color: var(--fg-muted); }
+  .keyword-add-input:focus { border-color: var(--accent-deep); }
+  .keyword-add-btn {
+    padding: 6px 12px; border-radius: 20px; border: 1px solid var(--accent-deep);
+    background: none; color: var(--accent-deep); font-size: 12px; font-weight: 500;
+    cursor: pointer; white-space: nowrap; transition: background 0.15s, color 0.15s;
+  }
+  .keyword-add-btn:hover { background: var(--accent-deep); color: white; }
+  .keyword-confirm-bar {
+    position: sticky; bottom: 0; padding: 14px 16px;
+    padding-bottom: max(14px, env(safe-area-inset-bottom, 0px));
+    background: var(--bg); border-top: 1px solid var(--border);
+    display: flex; gap: 10px; align-items: center;
+  }
+  .keyword-confirm-bar .confirm-hint {
+    flex: 1; font-size: 12px; color: var(--fg-muted);
+  }
+  .keyword-confirm-btn {
+    padding: 10px 24px; border-radius: 24px; border: none;
+    background: var(--accent-deep); color: white; font-size: 14px;
+    font-weight: 600; cursor: pointer; white-space: nowrap;
+    transition: opacity 0.15s, transform 0.1s;
+  }
+  .keyword-confirm-btn:hover { opacity: 0.85; }
+  .keyword-confirm-btn:active { transform: scale(0.96); }
+
   @media (min-width: 640px) {
     .search-results-grid { grid-template-columns: repeat(3, 1fr); gap: 18px; }
     .search-results-header {
@@ -1111,6 +1190,10 @@
       margin: 0 auto;
       padding-left: max(24px, env(safe-area-inset-left, 0px));
       padding-right: max(24px, env(safe-area-inset-right, 0px));
+    }
+    .keyword-review { max-width: 960px; margin: 0 auto; }
+    .keyword-confirm-bar {
+      max-width: 960px; margin: 0 auto;
     }
   }
   @media (min-width: 840px) {
@@ -2571,6 +2654,8 @@
     startProductSearch(currentSearchWardrobe, true);
   });
 
+  let pendingKeywords = [];
+
   findSimilarBtn.addEventListener('click', async () => {
     if (currentWardrobe === null) return;
     const w = wardrobes[currentWardrobe];
@@ -2593,8 +2678,164 @@
       return;
     }
 
-    startProductSearch(w);
+    startKeywordReview(w);
   });
+
+  async function startKeywordReview(w) {
+    searchPanel.classList.add('open');
+    searchTitle.textContent = 'AI Image Analysis';
+    searchSubtitle.textContent = 'Analyzing ' + w.images.length + ' item' + (w.images.length !== 1 ? 's' : '') + '...';
+    document.getElementById('searchRefineBar').style.display = 'none';
+    findSimilarBtn.classList.add('loading');
+
+    searchScroll.innerHTML =
+      '<div class="search-loading">' +
+        '<div class="spinner"></div>' +
+        '<p>AI is analyzing your photos and<br>generating keywords...</p>' +
+      '</div>';
+
+    try {
+      const items = w.images.map(img => ({
+        label: img.label || 'clothing',
+        imageSrc: img.src || null,
+      }));
+
+      const res = await fetch(API_BASE + '/api/generate-keywords', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ items }),
+      });
+
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        throw new Error(err.error || 'Keyword generation failed');
+      }
+
+      const data = await res.json();
+      findSimilarBtn.classList.remove('loading');
+      pendingKeywords = (data.results || []).map(r => ({
+        label: r.label,
+        imageSrc: r.imageSrc,
+        keywords: [...r.keywords],
+        ai_generated: r.ai_generated,
+      }));
+      renderKeywordReview(w, data.ai_enabled);
+    } catch (err) {
+      findSimilarBtn.classList.remove('loading');
+      console.error('Keyword generation failed:', err);
+      // Fall back to label-based keywords and still show review
+      pendingKeywords = w.images.map(img => ({
+        label: img.label || 'Item',
+        imageSrc: img.src || null,
+        keywords: [img.label || 'clothing'],
+        ai_generated: false,
+      }));
+      renderKeywordReview(w, false);
+    }
+  }
+
+  function renderKeywordReview(w, aiEnabled) {
+    searchTitle.textContent = 'Review Keywords';
+    searchSubtitle.textContent = 'Edit before searching';
+    searchScroll.innerHTML = '';
+
+    const container = document.createElement('div');
+    container.className = 'keyword-review';
+
+    const intro = document.createElement('div');
+    intro.className = 'keyword-review-intro';
+    intro.innerHTML = aiEnabled
+      ? '<strong>AI analyzed your photos</strong> and generated shopping keywords for each item. Add, remove, or edit keywords to get better results.'
+      : '<strong>Keywords generated from item names.</strong> Add your own keywords for more accurate results. Add an Anthropic API key for AI-powered image analysis.';
+    container.appendChild(intro);
+
+    pendingKeywords.forEach((item, idx) => {
+      const card = document.createElement('div');
+      card.className = 'keyword-item';
+      card.dataset.idx = idx;
+
+      const header = document.createElement('div');
+      header.className = 'keyword-item-header';
+      if (item.imageSrc) {
+        header.innerHTML = '<img src="' + escapeHtml(item.imageSrc) + '" alt="">';
+      }
+      header.innerHTML +=
+        '<span class="keyword-item-name">' + escapeHtml(item.label) + '</span>' +
+        (item.ai_generated ? '<span class="ai-badge">AI analyzed</span>' : '');
+
+      card.appendChild(header);
+
+      const chips = document.createElement('div');
+      chips.className = 'keyword-chips';
+      chips.id = 'chips-' + idx;
+      renderChips(chips, idx);
+      card.appendChild(chips);
+
+      const addForm = document.createElement('form');
+      addForm.className = 'keyword-add-form';
+      addForm.autocomplete = 'off';
+      addForm.innerHTML =
+        '<input type="text" class="keyword-add-input" placeholder="Add keyword..." maxlength="60">' +
+        '<button type="submit" class="keyword-add-btn">+ Add</button>';
+      addForm.addEventListener('submit', (e) => {
+        e.preventDefault();
+        const input = addForm.querySelector('input');
+        const kw = input.value.trim();
+        if (kw && !pendingKeywords[idx].keywords.includes(kw)) {
+          pendingKeywords[idx].keywords.push(kw);
+          renderChips(document.getElementById('chips-' + idx), idx);
+          input.value = '';
+        }
+      });
+      card.appendChild(addForm);
+      container.appendChild(card);
+    });
+
+    searchScroll.appendChild(container);
+
+    // Sticky confirm bar at the bottom
+    const confirmBar = document.createElement('div');
+    confirmBar.className = 'keyword-confirm-bar';
+    confirmBar.innerHTML =
+      '<span class="confirm-hint">' + pendingKeywords.length + ' items ready to search</span>' +
+      '<button class="keyword-confirm-btn" id="keywordConfirmBtn">Search Now</button>';
+    searchScroll.appendChild(confirmBar);
+
+    document.getElementById('keywordConfirmBtn').addEventListener('click', () => {
+      launchSearchWithKeywords(w);
+    });
+  }
+
+  function renderChips(container, idx) {
+    container.innerHTML = '';
+    pendingKeywords[idx].keywords.forEach((kw, kwIdx) => {
+      const chip = document.createElement('span');
+      chip.className = 'keyword-chip';
+      chip.textContent = kw;
+
+      const removeBtn = document.createElement('button');
+      removeBtn.className = 'chip-remove';
+      removeBtn.type = 'button';
+      removeBtn.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>';
+      removeBtn.addEventListener('click', () => {
+        pendingKeywords[idx].keywords.splice(kwIdx, 1);
+        renderChips(container, idx);
+      });
+      chip.appendChild(removeBtn);
+      container.appendChild(chip);
+    });
+  }
+
+  function launchSearchWithKeywords(w) {
+    refinementHistory = [];
+    currentSearchWardrobe = w;
+    currentBaseQueries = pendingKeywords.map(item => ({
+      query: item.keywords.join(' ') + ' buy online',
+      label: item.label,
+      imageSrc: item.imageSrc,
+    }));
+    startProductSearch(w, false, true);
+  }
 
   function showSetupGuide() {
     searchPanel.classList.add('open');
@@ -2633,11 +2874,11 @@
     }));
   }
 
-  async function startProductSearch(w, isRefinement = false) {
+  async function startProductSearch(w, isRefinement = false, fromKeywordReview = false) {
     searchPanel.classList.add('open');
     searchTitle.textContent = 'Similar Products';
 
-    if (!isRefinement) {
+    if (!isRefinement && !fromKeywordReview) {
       refinementHistory = [];
       currentSearchWardrobe = w;
       currentBaseQueries = w.images.map(img => ({

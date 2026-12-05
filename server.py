@@ -1,5 +1,6 @@
 import os
 import json
+import base64
 import requests
 from bs4 import BeautifulSoup
 from flask import Flask, request, jsonify, send_from_directory
@@ -16,6 +17,7 @@ BRIGHTDATA_ZONE = os.environ.get("BRIGHTDATA_ZONE", "isp_proxy1")
 BRIGHTDATA_PASSWORD = os.environ.get("BRIGHTDATA_PASSWORD", "")
 BRIGHTDATA_HOST = "brd.superproxy.io"
 BRIGHTDATA_PORT = int(os.environ.get("BRIGHTDATA_PORT", "44445"))
+ANTHROPIC_API_KEY = os.environ.get("ANTHROPIC_API_KEY", "")
 
 
 def get_proxy_url():
@@ -167,6 +169,124 @@ def extract_domain(url):
         return ""
 
 
+def analyze_image_with_claude(image_path, label_hint=""):
+    """Send an image to Claude Vision API and get descriptive shopping keywords."""
+    img_dir = os.path.join(os.path.dirname(__file__), "images")
+    full_path = os.path.join(img_dir, os.path.basename(image_path))
+
+    if not os.path.isfile(full_path):
+        return generate_fallback_keywords(label_hint)
+
+    with open(full_path, "rb") as f:
+        image_data = base64.standard_b64encode(f.read()).decode("utf-8")
+
+    ext = os.path.splitext(full_path)[1].lower()
+    media_types = {".jpg": "image/jpeg", ".jpeg": "image/jpeg",
+                   ".png": "image/png", ".webp": "image/webp", ".gif": "image/gif"}
+    media_type = media_types.get(ext, "image/jpeg")
+
+    resp = requests.post(
+        "https://api.anthropic.com/v1/messages",
+        headers={
+            "x-api-key": ANTHROPIC_API_KEY,
+            "anthropic-version": "2023-06-01",
+            "content-type": "application/json",
+        },
+        json={
+            "model": "claude-sonnet-4-20250514",
+            "max_tokens": 300,
+            "messages": [{
+                "role": "user",
+                "content": [
+                    {
+                        "type": "image",
+                        "source": {
+                            "type": "base64",
+                            "media_type": media_type,
+                            "data": image_data,
+                        },
+                    },
+                    {
+                        "type": "text",
+                        "text": (
+                            "You are a fashion shopping assistant. Look at this clothing item photo and generate "
+                            "5-8 specific shopping keywords that would help find this exact item or very similar items "
+                            "on shopping websites. Include: the type of garment, color, material/fabric, style, and any "
+                            "notable details. Return ONLY a JSON array of keyword strings, nothing else. "
+                            "Example: [\"camel wool trench coat\", \"double breasted\", \"belted\", \"knee length\", \"women's outerwear\"]"
+                        ),
+                    },
+                ],
+            }],
+        },
+        timeout=30,
+    )
+    resp.raise_for_status()
+    data = resp.json()
+
+    text = data.get("content", [{}])[0].get("text", "[]")
+    text = text.strip()
+    if text.startswith("```"):
+        text = text.split("\n", 1)[-1].rsplit("```", 1)[0].strip()
+
+    try:
+        keywords = json.loads(text)
+        if isinstance(keywords, list):
+            return [str(k).strip() for k in keywords if str(k).strip()]
+    except json.JSONDecodeError:
+        pass
+
+    return generate_fallback_keywords(label_hint)
+
+
+def generate_fallback_keywords(label):
+    """Generate keywords from the item label when Claude API is unavailable."""
+    if not label:
+        return ["clothing item"]
+    words = label.lower().replace("-", " ").replace("_", " ").split()
+    keywords = [label]
+    if len(words) >= 2:
+        keywords.append(words[-1])
+        keywords.append(" ".join(words[:2]))
+    keywords.append("women's " + words[-1] if words else "clothing")
+    return keywords
+
+
+@app.route("/api/generate-keywords", methods=["POST"])
+def api_generate_keywords():
+    """Analyze wardrobe images and generate shopping keywords for each."""
+    data = request.get_json(silent=True) or {}
+    items = data.get("items", [])
+    if not items or not isinstance(items, list):
+        return jsonify({"error": "items array is required"}), 400
+
+    use_ai = bool(ANTHROPIC_API_KEY)
+    results = []
+
+    for item in items[:20]:
+        label = item.get("label", "clothing")
+        image_src = item.get("imageSrc", "")
+        filename = image_src.split("/")[-1] if image_src else ""
+
+        try:
+            if use_ai and filename:
+                keywords = analyze_image_with_claude(filename, label)
+            else:
+                keywords = generate_fallback_keywords(label)
+        except Exception as e:
+            print(f"  AI keyword generation failed for {label}: {e}")
+            keywords = generate_fallback_keywords(label)
+
+        results.append({
+            "label": label,
+            "imageSrc": image_src,
+            "keywords": keywords,
+            "ai_generated": use_ai,
+        })
+
+    return jsonify({"results": results, "ai_enabled": use_ai})
+
+
 @app.route("/api/search", methods=["POST"])
 def api_search():
     """Search for similar products based on a text query."""
@@ -230,6 +350,7 @@ def health():
     return jsonify({
         "status": "ok",
         "configured": bool(BRIGHTDATA_PASSWORD),
+        "ai_configured": bool(ANTHROPIC_API_KEY),
         "zone": BRIGHTDATA_ZONE,
     })
 
@@ -266,6 +387,11 @@ if __name__ == "__main__":
     if not BRIGHTDATA_PASSWORD:
         print("\n  WARNING: BRIGHTDATA_PASSWORD is not set.")
         print("  Copy .env.example to .env and add your credentials.\n")
+    if not ANTHROPIC_API_KEY:
+        print("  NOTE: ANTHROPIC_API_KEY is not set — using label-based keywords.")
+        print("  Add your key to .env for AI-powered image analysis.\n")
+    else:
+        print("  AI image analysis: enabled (Claude Vision)\n")
     port = int(os.environ.get("PORT", "8000"))
     print(f"  ClosetAI server running at http://localhost:{port}\n")
     app.run(debug=True, port=port)
