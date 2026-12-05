@@ -2750,24 +2750,41 @@
 
       const data = await res.json();
       findSimilarBtn.classList.remove('loading');
-      pendingKeywords = (data.results || []).map(r => ({
-        label: r.label,
-        imageSrc: r.imageSrc,
-        keywords: [...r.keywords],
-        ai_generated: r.ai_generated,
+      pendingKeywords = (data.results || []).filter(r => r).map(r => ({
+        label: r.label || 'Item',
+        imageSrc: r.imageSrc || null,
+        keywords: Array.isArray(r.keywords) ? [...r.keywords] : [r.label || 'clothing'],
+        ai_generated: !!r.ai_generated,
       }));
+      if (pendingKeywords.length === 0) {
+        pendingKeywords = w.images.map(img => ({
+          label: img.label || 'Item',
+          imageSrc: img.src || null,
+          keywords: [img.label || 'clothing'],
+          ai_generated: false,
+        }));
+      }
+      console.log('Keywords received:', pendingKeywords.length, 'items');
       renderKeywordReview(w, data.ai_enabled);
     } catch (err) {
       findSimilarBtn.classList.remove('loading');
       console.error('Keyword generation failed:', err);
-      // Fall back to label-based keywords and still show review
       pendingKeywords = w.images.map(img => ({
         label: img.label || 'Item',
         imageSrc: img.src || null,
         keywords: [img.label || 'clothing'],
         ai_generated: false,
       }));
-      renderKeywordReview(w, false);
+      try {
+        renderKeywordReview(w, false);
+      } catch (renderErr) {
+        console.error('Render also failed:', renderErr);
+        searchScroll.innerHTML =
+          '<div class="search-empty">' +
+            '<h3>Something went wrong</h3>' +
+            '<p>' + escapeHtml(String(err)) + '</p>' +
+          '</div>';
+      }
     }
   }
 
