@@ -2715,9 +2715,12 @@
       return;
     }
 
-    // Generate keywords then immediately search
+    startKeywordReview(w);
+  });
+
+  async function startKeywordReview(w) {
     searchPanel.classList.add('open');
-    searchTitle.textContent = 'Finding Products';
+    searchTitle.textContent = 'AI Image Analysis';
     searchSubtitle.textContent = 'Analyzing ' + w.images.length + ' item' + (w.images.length !== 1 ? 's' : '') + '...';
     document.getElementById('searchRefineBar').style.display = 'none';
     findSimilarBtn.classList.add('loading');
@@ -2725,7 +2728,7 @@
     searchScroll.innerHTML =
       '<div class="search-loading">' +
         '<div class="spinner"></div>' +
-        '<p>AI is analyzing your photos...<br>Then searching for similar products.</p>' +
+        '<p>AI is analyzing your photos and<br>generating keywords...</p>' +
       '</div>';
 
     try {
@@ -2740,71 +2743,40 @@
         body: JSON.stringify({ items }),
       });
 
-      let keywordResults;
-      if (res.ok) {
-        const data = await res.json();
-        keywordResults = (data.results || []).filter(r => r).map(r => ({
-          label: r.label || 'Item',
-          imageSrc: r.imageSrc || null,
-          keywords: Array.isArray(r.keywords) ? [...r.keywords] : [r.label || 'clothing'],
-        }));
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        throw new Error(err.error || 'Keyword generation failed');
       }
 
-      if (!keywordResults || keywordResults.length === 0) {
-        keywordResults = w.images.map(img => ({
+      const data = await res.json();
+      findSimilarBtn.classList.remove('loading');
+      pendingKeywords = (data.results || []).filter(r => r).map(r => ({
+        label: r.label || 'Item',
+        imageSrc: r.imageSrc || null,
+        keywords: Array.isArray(r.keywords) ? [...r.keywords] : [r.label || 'clothing'],
+        ai_generated: !!r.ai_generated,
+      }));
+      if (pendingKeywords.length === 0) {
+        pendingKeywords = w.images.map(img => ({
           label: img.label || 'Item',
           imageSrc: img.src || null,
           keywords: [img.label || 'clothing'],
+          ai_generated: false,
         }));
       }
-
-      // Build queries from keywords and go straight to search
-      pendingKeywords = keywordResults;
-      refinementHistory = [];
-      currentSearchWardrobe = w;
-      currentBaseQueries = keywordResults.map(item => ({
-        query: item.keywords.join(' ') + ' buy online',
-        label: item.label,
-        imageSrc: item.imageSrc,
-      }));
-
-      console.log('Keywords ready, now searching...', currentBaseQueries.length, 'queries');
-      searchSubtitle.textContent = 'Searching for ' + w.images.length + ' item' + (w.images.length !== 1 ? 's' : '') + '...';
-      searchScroll.innerHTML =
-        '<div class="search-loading">' +
-          '<div class="spinner"></div>' +
-          '<p>Finding products similar to ' + w.images.length + ' item' + (w.images.length !== 1 ? 's' : '') + '...</p>' +
-        '</div>';
-
-      // Now do the actual product search
-      const searchRes = await fetch(API_BASE + '/api/search-batch', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ queries: currentBaseQueries }),
-      });
-
-      if (!searchRes.ok) {
-        const err = await searchRes.json().catch(() => ({}));
-        throw new Error(err.error || 'Search failed');
-      }
-
-      const searchData = await searchRes.json();
-      findSimilarBtn.classList.remove('loading');
-      renderSearchResults(w, searchData.results || []);
-
+      renderKeywordReview(w, data.ai_enabled);
     } catch (err) {
       findSimilarBtn.classList.remove('loading');
-      console.error('Search failed:', err);
-      searchScroll.innerHTML =
-        '<div class="search-empty">' +
-          '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/></svg>' +
-          '<h3>Search failed</h3>' +
-          '<p>' + escapeHtml(String(err.message || err)) + '</p>' +
-        '</div>';
-      searchSubtitle.textContent = 'Error';
-      showRefineBar();
+      console.error('Keyword generation failed:', err);
+      pendingKeywords = w.images.map(img => ({
+        label: img.label || 'Item',
+        imageSrc: img.src || null,
+        keywords: [img.label || 'clothing'],
+        ai_generated: false,
+      }));
+      renderKeywordReview(w, false);
     }
-  });
+  }
 
   function renderKeywordReview(w, aiEnabled) {
     searchTitle.textContent = 'Review Keywords';
