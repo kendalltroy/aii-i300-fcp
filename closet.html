@@ -1047,6 +1047,51 @@
     font-weight: 400;
   }
 
+  /* ── Search Refinement Bar ── */
+  .search-refine-bar {
+    flex-shrink: 0;
+    padding: 12px 16px;
+    padding-left: max(16px, env(safe-area-inset-left, 0px));
+    padding-right: max(16px, env(safe-area-inset-right, 0px));
+    border-bottom: 1px solid var(--border);
+    background: var(--bg);
+  }
+  .refine-history { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 0; }
+  .refine-history:not(:empty) { margin-bottom: 10px; }
+  .refine-tag {
+    display: inline-flex; align-items: center; gap: 4px;
+    padding: 4px 10px; border-radius: 20px;
+    background: color-mix(in srgb, var(--accent) 18%, var(--bg));
+    border: 1px solid color-mix(in srgb, var(--accent) 40%, var(--border));
+    font-size: 12px; color: var(--accent-text); font-weight: 500; line-height: 1.4;
+  }
+  .refine-tag svg { width: 10px; height: 10px; opacity: 0.5; flex-shrink: 0; }
+  .refine-form { display: flex; gap: 8px; align-items: center; }
+  .refine-input {
+    flex: 1; padding: 10px 14px; border-radius: 24px;
+    border: 1.5px solid var(--border); background: var(--bg-card);
+    color: var(--fg); font-family: var(--font-body); font-size: 14px;
+    outline: none; transition: border-color 0.2s;
+  }
+  .refine-input::placeholder { color: var(--fg-muted); font-size: 13px; }
+  .refine-input:focus { border-color: var(--accent-deep); }
+  .refine-submit {
+    width: 40px; height: 40px; border-radius: 50%; border: none;
+    background: var(--accent-deep); color: white; cursor: pointer;
+    display: flex; align-items: center; justify-content: center;
+    flex-shrink: 0; transition: opacity 0.15s, transform 0.1s;
+  }
+  .refine-submit:hover { opacity: 0.85; }
+  .refine-submit:active { transform: scale(0.92); }
+  .refine-submit:disabled { opacity: 0.4; pointer-events: none; }
+  .refine-submit svg { width: 18px; height: 18px; }
+  .refined-badge {
+    display: inline-block; padding: 2px 8px; border-radius: 10px;
+    background: color-mix(in srgb, var(--accent) 25%, var(--bg));
+    color: var(--accent-text); font-size: 11px; font-weight: 600;
+    margin-left: 6px; vertical-align: middle;
+  }
+
   @media (min-width: 640px) {
     .search-results-grid { grid-template-columns: repeat(3, 1fr); gap: 18px; }
     .search-results-header {
@@ -1056,6 +1101,12 @@
       padding-right: max(24px, env(safe-area-inset-right, 0px));
     }
     .search-results-scroll {
+      max-width: 960px;
+      margin: 0 auto;
+      padding-left: max(24px, env(safe-area-inset-left, 0px));
+      padding-right: max(24px, env(safe-area-inset-right, 0px));
+    }
+    .search-refine-bar {
       max-width: 960px;
       margin: 0 auto;
       padding-left: max(24px, env(safe-area-inset-left, 0px));
@@ -1868,6 +1919,20 @@
       <div class="search-results-subtitle" id="searchResultsSubtitle">Searching...</div>
     </div>
   </header>
+  <div class="search-refine-bar" id="searchRefineBar" style="display:none;">
+    <div class="refine-history" id="refineHistory"></div>
+    <form class="refine-form" id="refineForm" autocomplete="off">
+      <input type="text" id="refineInput" class="refine-input"
+             placeholder="Refine results (e.g. &quot;more casual, under $50&quot;)"
+             maxlength="120" />
+      <button type="submit" class="refine-submit" id="refineSubmit" aria-label="Refine search">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"
+             stroke-linecap="round" stroke-linejoin="round">
+          <line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/>
+        </svg>
+      </button>
+    </form>
+  </div>
   <div class="search-results-scroll" id="searchResultsScroll">
     <!-- Filled by JS -->
   </div>
@@ -2484,8 +2549,26 @@
   const searchSubtitle = document.getElementById('searchResultsSubtitle');
   const findSimilarBtn = document.getElementById('findSimilarBtn');
 
+  let refinementHistory = [];
+  let currentSearchWardrobe = null;
+  let currentBaseQueries = [];
+
   searchBackBtn.addEventListener('click', () => {
     searchPanel.classList.remove('open');
+    document.getElementById('searchRefineBar').style.display = 'none';
+    refinementHistory = [];
+    currentSearchWardrobe = null;
+    currentBaseQueries = [];
+  });
+
+  document.getElementById('refineForm').addEventListener('submit', (e) => {
+    e.preventDefault();
+    const input = document.getElementById('refineInput');
+    const feedback = input.value.trim();
+    if (!feedback || !currentSearchWardrobe) return;
+    refinementHistory.push(feedback);
+    input.value = '';
+    startProductSearch(currentSearchWardrobe, true);
   });
 
   findSimilarBtn.addEventListener('click', async () => {
@@ -2540,25 +2623,45 @@
     searchScroll.appendChild(guide);
   }
 
-  async function startProductSearch(w) {
+  function buildRefinedQueries(baseQueries, refinements) {
+    if (refinements.length === 0) return baseQueries;
+    const refinementText = refinements.join(' ');
+    return baseQueries.map(q => ({
+      query: (q.label || 'clothing') + ' ' + refinementText + ' buy online',
+      label: q.label,
+      imageSrc: q.imageSrc,
+    }));
+  }
+
+  async function startProductSearch(w, isRefinement = false) {
     searchPanel.classList.add('open');
     searchTitle.textContent = 'Similar Products';
-    searchSubtitle.textContent = 'Searching ' + w.name + '...';
+
+    if (!isRefinement) {
+      refinementHistory = [];
+      currentSearchWardrobe = w;
+      currentBaseQueries = w.images.map(img => ({
+        query: (img.label || 'clothing') + ' buy online',
+        label: img.label || 'Item',
+        imageSrc: img.src || null,
+      }));
+    }
+
+    const queries = buildRefinedQueries(currentBaseQueries, refinementHistory);
+    const statusNoun = isRefinement ? 'Refining' : 'Searching';
+    searchSubtitle.textContent = statusNoun + ' ' + w.name + '...';
 
     searchScroll.innerHTML =
       '<div class="search-loading">' +
         '<div class="spinner"></div>' +
-        '<p>Finding products similar to ' + w.images.length + ' item' + (w.images.length !== 1 ? 's' : '') + '...</p>' +
+        '<p>' + (isRefinement
+          ? 'Refining results for "' + escapeHtml(refinementHistory[refinementHistory.length - 1]) + '"...'
+          : 'Finding products similar to ' + w.images.length + ' item' + (w.images.length !== 1 ? 's' : '') + '...')
+        + '</p>' +
       '</div>';
 
+    document.getElementById('searchRefineBar').style.display = 'none';
     findSimilarBtn.classList.add('loading');
-
-    // Build search queries from wardrobe items
-    const queries = w.images.map(img => ({
-      query: (img.label || 'clothing') + ' buy online',
-      label: img.label || 'Item',
-      imageSrc: img.src || null,
-    }));
 
     try {
       const res = await fetch(API_BASE + '/api/search-batch', {
@@ -2586,6 +2689,7 @@
           '<p>' + escapeHtml(err.message) + '</p>' +
         '</div>';
       searchSubtitle.textContent = 'Error';
+      showRefineBar();
     }
   }
 
@@ -2606,8 +2710,9 @@
         '<div class="search-empty">' +
           '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/></svg>' +
           '<h3>No similar products found</h3>' +
-          '<p>Try uploading clearer photos of individual<br>clothing items for better results.</p>' +
+          '<p>Try refining your search or uploading clearer photos.</p>' +
         '</div>';
+      showRefineBar();
       return;
     }
 
@@ -2688,6 +2793,36 @@
       }
 
       searchScroll.appendChild(grid);
+    }
+
+    if (refinementHistory.length > 0) {
+      searchSubtitle.innerHTML =
+        totalProducts + ' product' + (totalProducts !== 1 ? 's' : '') + ' found' +
+        '<span class="refined-badge">Refined</span>';
+    }
+
+    showRefineBar();
+  }
+
+  function showRefineBar() {
+    const bar = document.getElementById('searchRefineBar');
+    bar.style.display = '';
+    renderRefinementHistory();
+    document.getElementById('refineInput').value = '';
+  }
+
+  function renderRefinementHistory() {
+    const container = document.getElementById('refineHistory');
+    container.innerHTML = '';
+    for (const term of refinementHistory) {
+      const tag = document.createElement('span');
+      tag.className = 'refine-tag';
+      tag.innerHTML =
+        '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" ' +
+        'stroke-linecap="round" stroke-linejoin="round">' +
+        '<polyline points="20 6 9 17 4 12"/></svg>' +
+        escapeHtml(term);
+      container.appendChild(tag);
     }
   }
 })();
