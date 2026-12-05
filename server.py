@@ -11,16 +11,17 @@ load_dotenv()
 app = Flask(__name__)
 CORS(app)
 
-BRIGHTDATA_API_KEY = os.environ.get("BRIGHTDATA_API_KEY", "")
-BRIGHTDATA_ZONE = os.environ.get("BRIGHTDATA_ZONE", "serp")
+BRIGHTDATA_CUSTOMER = os.environ.get("BRIGHTDATA_CUSTOMER", "")
+BRIGHTDATA_ZONE = os.environ.get("BRIGHTDATA_ZONE", "isp_proxy1")
+BRIGHTDATA_PASSWORD = os.environ.get("BRIGHTDATA_PASSWORD", "")
 BRIGHTDATA_HOST = "brd.superproxy.io"
-BRIGHTDATA_PORT = int(os.environ.get("BRIGHTDATA_PORT", "33335"))
+BRIGHTDATA_PORT = int(os.environ.get("BRIGHTDATA_PORT", "44445"))
 
 
 def get_proxy_url():
     return (
-        f"http://{BRIGHTDATA_ZONE}:{BRIGHTDATA_API_KEY}"
-        f"@{BRIGHTDATA_HOST}:{BRIGHTDATA_PORT}"
+        f"http://brd-customer-{BRIGHTDATA_CUSTOMER}-zone-{BRIGHTDATA_ZONE}"
+        f":{BRIGHTDATA_PASSWORD}@{BRIGHTDATA_HOST}:{BRIGHTDATA_PORT}"
     )
 
 
@@ -169,8 +170,8 @@ def extract_domain(url):
 @app.route("/api/search", methods=["POST"])
 def api_search():
     """Search for similar products based on a text query."""
-    if not BRIGHTDATA_API_KEY:
-        return jsonify({"error": "BRIGHTDATA_API_KEY not configured"}), 500
+    if not BRIGHTDATA_PASSWORD:
+        return jsonify({"error": "BRIGHTDATA_PASSWORD not configured"}), 500
 
     data = request.get_json(silent=True) or {}
     query = data.get("query", "").strip()
@@ -191,8 +192,8 @@ def api_search():
 @app.route("/api/search-batch", methods=["POST"])
 def api_search_batch():
     """Search for multiple items (one query per wardrobe item)."""
-    if not BRIGHTDATA_API_KEY:
-        return jsonify({"error": "BRIGHTDATA_API_KEY not configured"}), 500
+    if not BRIGHTDATA_PASSWORD:
+        return jsonify({"error": "BRIGHTDATA_PASSWORD not configured"}), 500
 
     data = request.get_json(silent=True) or {}
     queries = data.get("queries", [])
@@ -228,7 +229,7 @@ def api_search_batch():
 def health():
     return jsonify({
         "status": "ok",
-        "configured": bool(BRIGHTDATA_API_KEY),
+        "configured": bool(BRIGHTDATA_PASSWORD),
         "zone": BRIGHTDATA_ZONE,
     })
 
@@ -240,8 +241,8 @@ def index():
 
 
 if __name__ == "__main__":
-    if not BRIGHTDATA_API_KEY:
-        print("\n  WARNING: BRIGHTDATA_API_KEY is not set.")
-        print("  Copy .env.example to .env and add your key.\n")
+    if not BRIGHTDATA_PASSWORD:
+        print("\n  WARNING: BRIGHTDATA_PASSWORD is not set.")
+        print("  Copy .env.example to .env and add your credentials.\n")
     print("  ClosetAI server running at http://localhost:5000\n")
     app.run(debug=True, port=5000)
