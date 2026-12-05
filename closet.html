@@ -1718,7 +1718,7 @@
         <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9h18v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V9Z"/><path d="M3 9V7a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v2"/><line x1="12" y1="13" x2="12" y2="17"/><line x1="10" y1="15" x2="14" y2="15"/></svg>
         My Wardrobes
       </div>
-      <span class="section-count">1 wardrobe</span>
+      <span class="section-count">2 wardrobes</span>
     </div>
 
     <div class="wardrobe-grid">
@@ -1743,6 +1743,21 @@
         <div class="wardrobe-info">
           <div class="wardrobe-name">Cozy Autumn</div>
           <div class="wardrobe-date">Created Nov 10</div>
+        </div>
+      </div>
+
+      <div class="wardrobe-card" role="button" tabindex="0" aria-label="Holiday Outfits wardrobe">
+        <div class="wardrobe-thumb">
+          <div class="collage" style="display:flex;align-items:center;justify-content:center;background:var(--bg-card);">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" style="width:40px;height:40px;opacity:0.25">
+              <rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="m21 15-5-5L5 21"/>
+            </svg>
+          </div>
+          <div class="item-count-badge">0 items</div>
+        </div>
+        <div class="wardrobe-info">
+          <div class="wardrobe-name">Holiday Outfits</div>
+          <div class="wardrobe-date">Created Dec 5</div>
         </div>
       </div>
 
@@ -2130,6 +2145,11 @@
         { color: '#C9B896', label: 'Cashmere Turtleneck', height: 190, icon: 'top' },
         { color: '#9E8B73', label: 'Suede Loafers', height: 150, icon: 'shoe' },
       ]
+    },
+    {
+      name: 'Holiday Outfits',
+      date: 'Created Dec 5',
+      images: []
     }
   ];
 
@@ -2661,7 +2681,24 @@
     const w = wardrobes[currentWardrobe];
 
     if (w.images.length === 0) {
-      showToast('Add photos to this wardrobe first');
+      searchPanel.classList.add('open');
+      searchTitle.textContent = 'Photos Required';
+      searchSubtitle.textContent = w.name;
+      document.getElementById('searchRefineBar').style.display = 'none';
+      searchScroll.innerHTML =
+        '<div class="search-empty">' +
+          '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" style="width:48px;height:48px;opacity:0.4;margin-bottom:12px">' +
+            '<rect x="3" y="3" width="18" height="18" rx="2"/>' +
+            '<circle cx="8.5" cy="8.5" r="1.5"/>' +
+            '<path d="m21 15-5-5L5 21"/>' +
+          '</svg>' +
+          '<h3>No photos in this wardrobe</h3>' +
+          '<p>Upload clothing photos first so the AI can<br>analyze them and find similar products.</p>' +
+          '<button onclick="document.getElementById(\'searchBackBtn\').click()" ' +
+            'style="margin-top:16px;padding:10px 24px;border-radius:24px;border:none;' +
+            'background:var(--accent-deep);color:white;font-size:14px;font-weight:600;cursor:pointer">' +
+            'Go Back &amp; Add Photos</button>' +
+        '</div>';
       return;
     }
 
