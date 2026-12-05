@@ -234,6 +234,28 @@ def health():
     })
 
 
+# Serve static images
+@app.route("/images/<path:filename>")
+def serve_image(filename):
+    return send_from_directory("images", filename)
+
+
+# List available mock images
+@app.route("/api/mock-images", methods=["GET"])
+def list_mock_images():
+    img_dir = os.path.join(os.path.dirname(__file__), "images")
+    if not os.path.isdir(img_dir):
+        return jsonify({"images": []})
+    allowed = {".jpg", ".jpeg", ".png", ".webp", ".heic"}
+    images = []
+    for f in sorted(os.listdir(img_dir)):
+        ext = os.path.splitext(f)[1].lower()
+        if ext in allowed:
+            label = os.path.splitext(f)[0].replace("-", " ").replace("_", " ").title()
+            images.append({"filename": f, "label": label, "src": "/images/" + f})
+    return jsonify({"images": images})
+
+
 # Serve the frontend
 @app.route("/")
 def index():

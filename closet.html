@@ -2442,6 +2442,33 @@
     populateRow('relatedRow', products);
   }
 
+  // Load mock images from /images folder into the Cozy Autumn wardrobe
+  async function loadMockImages() {
+    try {
+      const res = await fetch('/api/mock-images');
+      if (!res.ok) return;
+      const data = await res.json();
+      if (data.images && data.images.length > 0) {
+        // Replace placeholder items in the first wardrobe with real images
+        wardrobes[0].images = data.images.map(img => ({
+          src: img.src,
+          label: img.label,
+          height: 180,
+        }));
+        // Update the card badge count
+        updateCardBadge(0, wardrobes[0]);
+        // If wardrobe detail is open, refresh it
+        if (currentWardrobe === 0) {
+          detailSubtitle.textContent = wardrobes[0].images.length + ' item' + (wardrobes[0].images.length !== 1 ? 's' : '');
+          renderMasonry(wardrobes[0]);
+        }
+      }
+    } catch (e) {
+      // Not running from server — that's fine, keep placeholders
+    }
+  }
+  loadMockImages();
+
   // Populate discover sections on load
   populateRow('trendingRow', trendingProducts);
   populateRow('forYouRow', forYouProducts);
