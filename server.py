@@ -244,5 +244,6 @@ if __name__ == "__main__":
     if not BRIGHTDATA_PASSWORD:
         print("\n  WARNING: BRIGHTDATA_PASSWORD is not set.")
         print("  Copy .env.example to .env and add your credentials.\n")
-    print("  ClosetAI server running at http://localhost:5000\n")
-    app.run(debug=True, port=5000)
+    port = int(os.environ.get("PORT", "8000"))
+    print(f"  ClosetAI server running at http://localhost:{port}\n")
+    app.run(debug=True, port=port)
