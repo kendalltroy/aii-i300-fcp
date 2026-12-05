@@ -1,4 +1,5 @@
 import os
+import re
 import json
 import base64
 from concurrent.futures import ThreadPoolExecutor, as_completed
@@ -88,10 +89,24 @@ def search_google_shopping(query, num_results=8):
     return generate_fallback_products(query)
 
 
+def extract_script_images(html):
+    """Google Shopping embeds real product images in script tags as base64 or URLs."""
+    image_map = {}
+    for match in re.finditer(r"var\s+_setImagesSrc\s*=.*?'(ii[^']+)'\s*.*?'(https?://[^']+|data:image/[^']+)'", html, re.DOTALL):
+        image_map[match.group(1)] = match.group(2)
+    for match in re.finditer(r"s='(data:image/[^']{20,})'.*?ii=\['([^']+)'\]", html, re.DOTALL):
+        image_map[match.group(2)] = match.group(1)
+    for match in re.finditer(r"'(https://encrypted-tbn\d+\.gstatic\.com/images\?[^']+)'", html):
+        url = match.group(1).replace("\\u003d", "=").replace("\\u0026", "&")
+        image_map[f"gimg_{len(image_map)}"] = url
+    return image_map
+
+
 def parse_shopping_results(html):
     """Extract product cards from Google Shopping HTML."""
     soup = BeautifulSoup(html, "html.parser")
     products = []
+    script_images = extract_script_images(html)
 
     # Google Shopping results appear in various container formats.
     # We look for the most common patterns.
@@ -113,7 +128,6 @@ def parse_shopping_results(html):
             name = link.get_text(strip=True)
             href = link.get("href", "")
             if name and len(name) > 3:
-                # Extract the actual URL from Google's redirect
                 actual_url = extract_redirect_url(href)
                 products.append({
                     "name": name[:120],
@@ -122,6 +136,12 @@ def parse_shopping_results(html):
                     "source": extract_domain(actual_url),
                     "price": None,
                 })
+
+    # Fill in missing images from script-extracted image URLs
+    script_imgs = list(script_images.values())
+    for i, p in enumerate(products):
+        if not p.get("imageUrl") and i < len(script_imgs):
+            p["imageUrl"] = script_imgs[i]
 
     return products[:8]
 
@@ -151,11 +171,15 @@ def extract_product(item):
         if "$" in price_text:
             price = price_text
 
-    # Image
+    # Image — Google uses http URLs, base64 data URIs, and lazy-load attrs
     img_url = None
-    img_el = item.select_one("img[src*='http'], img[data-src*='http']")
+    img_el = item.select_one("img")
     if img_el:
-        img_url = img_el.get("src") or img_el.get("data-src")
+        for attr in ("src", "data-src", "data-original"):
+            val = img_el.get(attr, "")
+            if val and (val.startswith("http") or val.startswith("data:image")):
+                img_url = val
+                break
 
     # Link
     page_url = None
@@ -207,6 +231,32 @@ def extract_domain(url):
         return ""
 
 
+def fetch_image_thumbnails(query, count=8):
+    """Fetch product image thumbnails from Google Images."""
+    from urllib.parse import quote_plus
+    url = "https://www.google.com/search"
+    params = {"q": query, "tbm": "isch", "gl": "us", "hl": "en"}
+    headers = {
+        "User-Agent": (
+            "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) "
+            "AppleWebKit/537.36 (KHTML, like Gecko) "
+            "Chrome/120.0.0.0 Safari/537.36"
+        ),
+    }
+    try:
+        resp = requests.get(url, params=params, headers=headers, timeout=10)
+        resp.raise_for_status()
+        thumbnails = re.findall(
+            r'"(https://encrypted-tbn0\.gstatic\.com/images\?[^"]+)"',
+            resp.text,
+        )
+        clean = [t.replace("\\u003d", "=").replace("\\u0026", "&") for t in thumbnails]
+        return clean[:count]
+    except Exception as e:
+        print(f"  Image thumbnail fetch failed: {e}")
+        return []
+
+
 def generate_fallback_products(query):
     """Generate real shopping search links when scraping fails."""
     from urllib.parse import quote_plus
@@ -229,8 +279,9 @@ def generate_fallback_products(query):
         {"name": f"{query.title()} - Target", "source": "target.com", "storeId": "target",
          "pageUrl": f"https://www.target.com/s?searchTerm={q}"},
     ]
-    for s in stores:
-        s["imageUrl"] = None
+    thumbnails = fetch_image_thumbnails(query, count=len(stores))
+    for i, s in enumerate(stores):
+        s["imageUrl"] = thumbnails[i] if i < len(thumbnails) else None
         s["price"] = None
     return stores
 
