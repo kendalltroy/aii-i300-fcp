@@ -94,6 +94,11 @@ def search_google_shopping(query, num_results=4):
         if results:
             return results
         else:
+            debug_path = os.path.join(os.path.dirname(__file__), "debug_google.html")
+            if not os.path.exists(debug_path):
+                with open(debug_path, "w") as f:
+                    f.write(resp.text)
+                print(f"  Saved debug HTML to {debug_path}")
             print("  No products parsed — Google may have changed their HTML structure")
     except Exception as e:
         print(f"  Direct Google Shopping failed: {e}")
@@ -584,11 +589,11 @@ def api_search_batch():
         except Exception as e:
             return {"label": label, "imageSrc": image_src, "results": [], "error": str(e)}
 
-    with ThreadPoolExecutor(max_workers=8) as pool:
-        futures = {pool.submit(search_item, it): i for i, it in enumerate(capped)}
-        results = [None] * len(capped)
-        for fut in as_completed(futures):
-            results[futures[fut]] = fut.result()
+    import time
+    results = []
+    for it in capped:
+        results.append(search_item(it))
+        time.sleep(0.5)
 
     return jsonify({"results": results})
 
