@@ -39,8 +39,17 @@ def get_proxy_url():
     )
 
 
+def truncate_query(query, max_words=8):
+    """Keep queries short to avoid bot detection and 503 errors."""
+    words = query.replace(" buy online", "").split()
+    short = " ".join(words[:max_words])
+    return short + " buy online"
+
+
 def search_google_shopping(query, num_results=4):
     """Search Google Shopping — tries proxy first, falls back to direct."""
+    query = truncate_query(query)
+    print(f"  Searching: {query}")
     url = "https://www.google.com/search"
     params = {
         "q": query,
@@ -112,34 +121,42 @@ def parse_shopping_results(html):
     products = []
     script_images = extract_script_images(html)
 
-    # Google Shopping results appear in various container formats.
-    # We look for the most common patterns.
-    for item in soup.select(".sh-dgr__gr-auto, .sh-dlr__list-result, .sh-np__click-target"):
-        product = extract_product(item)
-        if product:
-            products.append(product)
-
-    # Fallback: broader search for product-like cards
-    if not products:
-        for item in soup.select("[data-docid], .sh-pr__product-results-grid div[data-prmn]"):
+    # Strategy 1: known class-based selectors (may be outdated)
+    for sel in [
+        ".sh-dgr__gr-auto", ".sh-dlr__list-result", ".sh-np__click-target",
+        "[data-docid]", ".sh-pr__product-results-grid div[data-prmn]",
+    ]:
+        for item in soup.select(sel):
             product = extract_product(item)
             if product:
                 products.append(product)
+        if products:
+            break
 
-    # Broader fallback: any div with a product link and text
+    # Strategy 2: find links to Google Shopping product pages
     if not products:
-        for item in soup.select("div[data-docid], div[data-ved] a[href*='/shopping/product/']"):
-            product = extract_product(item)
-            if product:
-                products.append(product)
+        for link in soup.select("a[href*='/shopping/product/']"):
+            parent = link.find_parent("div")
+            if parent:
+                product = extract_product(parent)
+                if product:
+                    products.append(product)
 
-    # Final fallback: look for any card with price + link
+    # Strategy 3: find links with /url?q= redirects (merchant links)
     if not products:
-        for link in soup.select("a[href*='/shopping/product/'], a[href*='url?q=']"):
-            name = link.get_text(strip=True)
+        for link in soup.select("a[href*='/url?q=']"):
             href = link.get("href", "")
+            actual_url = extract_redirect_url(href)
+            if "google.com" in actual_url:
+                continue
+            name = link.get_text(strip=True)
+            if not name or len(name) < 4:
+                parent = link.find_parent("div")
+                if parent:
+                    h = parent.select_one("h3, h4, [role='heading']")
+                    if h:
+                        name = h.get_text(strip=True)
             if name and len(name) > 3:
-                actual_url = extract_redirect_url(href)
                 products.append({
                     "name": name[:120],
                     "imageUrl": None,
@@ -148,6 +165,23 @@ def parse_shopping_results(html):
                     "price": None,
                     "linkType": "product",
                 })
+
+    # Strategy 4: regex-based extraction from raw HTML
+    if not products:
+        for m in re.finditer(r'/url\?q=(https?://(?!www\.google)[^&"]+)', html):
+            url = requests.utils.unquote(m.group(1))
+            products.append({
+                "name": extract_domain(url),
+                "imageUrl": None,
+                "pageUrl": url,
+                "source": extract_domain(url),
+                "price": None,
+                "linkType": "product",
+            })
+            if len(products) >= 3:
+                break
+
+    print(f"  Parse strategies found {len(products)} products")
 
     # Fill in missing images from script-extracted image URLs
     script_imgs = list(script_images.values())
@@ -273,7 +307,8 @@ def fetch_image_thumbnails(query, count=8):
 def scrape_amazon_first_product(query):
     """Scrape the first individual product from Amazon search results."""
     from urllib.parse import quote_plus
-    url = f"https://www.amazon.com/s?k={quote_plus(query)}"
+    short_query = truncate_query(query, max_words=6)
+    url = f"https://www.amazon.com/s?k={quote_plus(short_query)}"
     headers = {
         "User-Agent": (
             "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) "
