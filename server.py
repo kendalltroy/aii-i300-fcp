@@ -79,9 +79,13 @@ def search_google_shopping(query, num_results=4):
     try:
         resp = requests.get(url, params=params, headers=headers, timeout=15)
         resp.raise_for_status()
+        print(f"  Google Shopping returned {len(resp.text)} bytes")
         results = parse_shopping_results(resp.text)
+        print(f"  Parsed {len(results)} products from Google Shopping")
         if results:
             return results
+        else:
+            print("  No products parsed — Google may have changed their HTML structure")
     except Exception as e:
         print(f"  Direct Google Shopping failed: {e}")
 
@@ -122,6 +126,13 @@ def parse_shopping_results(html):
             if product:
                 products.append(product)
 
+    # Broader fallback: any div with a product link and text
+    if not products:
+        for item in soup.select("div[data-docid], div[data-ved] a[href*='/shopping/product/']"):
+            product = extract_product(item)
+            if product:
+                products.append(product)
+
     # Final fallback: look for any card with price + link
     if not products:
         for link in soup.select("a[href*='/shopping/product/'], a[href*='url?q=']"):
@@ -135,6 +146,7 @@ def parse_shopping_results(html):
                     "pageUrl": actual_url,
                     "source": extract_domain(actual_url),
                     "price": None,
+                    "linkType": "product",
                 })
 
     # Fill in missing images from script-extracted image URLs
@@ -266,21 +278,30 @@ def scrape_amazon_first_product(query):
         "User-Agent": (
             "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) "
             "AppleWebKit/537.36 (KHTML, like Gecko) "
-            "Chrome/120.0.0.0 Safari/537.36"
+            "Chrome/131.0.0.0 Safari/537.36"
         ),
         "Accept-Language": "en-US,en;q=0.9",
-        "Accept": "text/html,application/xhtml+xml",
+        "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+        "Accept-Encoding": "gzip, deflate, br",
     }
     try:
         resp = requests.get(url, headers=headers, timeout=8)
         resp.raise_for_status()
+        print(f"  Amazon returned {len(resp.text)} bytes")
         soup = BeautifulSoup(resp.text, "html.parser")
 
-        for item in soup.select('div[data-component-type="s-search-result"]'):
+        # Primary selector
+        items = soup.select('div[data-component-type="s-search-result"]')
+        # Fallback selector
+        if not items:
+            items = soup.select('div[data-asin]')
+        print(f"  Amazon product containers found: {len(items)}")
+
+        for item in items:
             asin = item.get("data-asin", "").strip()
             if not asin:
                 continue
-            name_el = item.select_one("h2 a span") or item.select_one("h2 span")
+            name_el = item.select_one("h2 a span") or item.select_one("h2 span") or item.select_one("h2")
             name = name_el.get_text(strip=True) if name_el else None
             if not name or len(name) < 3:
                 continue
@@ -289,9 +310,10 @@ def scrape_amazon_first_product(query):
             if price_el:
                 price = price_el.get_text(strip=True)
             img_url = None
-            img_el = item.select_one("img.s-image")
+            img_el = item.select_one("img.s-image") or item.select_one("img[src*='images-amazon']")
             if img_el:
                 img_url = img_el.get("src")
+            print(f"  Amazon product found: {name[:50]}... price={price}")
             return {
                 "name": name[:120],
                 "imageUrl": img_url,
@@ -300,6 +322,11 @@ def scrape_amazon_first_product(query):
                 "price": price,
                 "linkType": "product",
             }
+        if not items:
+            if "captcha" in resp.text.lower() or "robot" in resp.text.lower():
+                print("  Amazon returned CAPTCHA/robot check page")
+            else:
+                print("  Amazon returned HTML but no product containers found")
     except Exception as e:
         print(f"  Amazon scrape failed: {e}")
     return None
