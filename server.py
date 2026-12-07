@@ -583,4 +583,4 @@ if __name__ == "__main__":
         print("  AI image analysis: enabled (Claude Vision)\n")
     port = int(os.environ.get("PORT", "8000"))
     print(f"  ClosetAI server running at http://localhost:{port}\n")
-    app.run(debug=True, port=port)
+    app.run(host="0.0.0.0", debug=("RENDER" not in os.environ), port=port)
